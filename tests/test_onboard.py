@@ -101,7 +101,22 @@ class Wizard(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as f:
             transfer("stage", "")
         stage = json.loads(f.getvalue())
+        self.assertRegex(stage["folder"], r"^bridge-[a-f0-9]{32}$")
         Path(stage["path"]).write_text("bad")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(json.JSONDecodeError):
             transfer("consume", stage["folder"])
         self.assertFalse(Path(stage["path"]).parent.exists())
+
+    def test_stage_cleanup_with_alias(self):
+        from sustech_companion.outlook_sync import transfer
+
+        (self.root / "alias").mkdir()
+        with (
+            patch.object(settings, "HOME", self.root / "alias" / ".."),
+            redirect_stdout(io.StringIO()) as buf,
+        ):
+            transfer("stage", "")
+            stage = json.loads(buf.getvalue())
+            transfer("discard", stage["folder"])
+            transfer("discard", stage["folder"])
+            self.assertFalse(Path(stage["path"]).parent.exists())

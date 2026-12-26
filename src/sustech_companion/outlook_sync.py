@@ -192,13 +192,15 @@ def main():
 
 def transfer(cmd, name):
     """Private host transport. No command argument contains a message or account."""
-    import tempfile
+    import secrets
 
     from .settings import HOME
 
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    root = HOME.resolve(strict=True)
     if cmd == "stage":
-        folder = Path(tempfile.mkdtemp(prefix="bridge-", dir=HOME))
+        folder = root / ("bridge-" + secrets.token_hex(16))
+        folder.mkdir(mode=0o700)
         print(
             json.dumps(
                 {
@@ -208,12 +210,12 @@ def transfer(cmd, name):
             )
         )
         return
-    if not re.fullmatch("bridge-[a-z0-9_]{8}", name):
+    if not re.fullmatch("bridge-[a-f0-9]{32}", name):
         raise ValueError("stage")
-    folder = HOME / name
+    folder = root / name
     if not folder.exists() and cmd == "discard":
         return
-    if folder.resolve().parent != HOME or folder.is_symlink() or folder.is_junction():
+    if folder.resolve().parent != root or folder.is_symlink() or folder.is_junction():
         raise ValueError("stage")
     path = folder / "batch.local.json"
     if path.is_symlink() or path.resolve().parent != folder:

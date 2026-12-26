@@ -84,7 +84,7 @@ collectOutlook.codex = async function (tools, exe, home = null) {
   };
   const transfer = async (action, value) => {
     const { folder, path } = await shell("stage");
-    if (!/^bridge-[a-z0-9_]{8}$/.test(folder) || /[\r\n]/.test(path))
+    if (!/^bridge-[a-f0-9]{32}$/.test(folder) || /[\r\n]/.test(path))
       throw Error("Invalid local stage");
     try {
       const body = JSON.stringify({ action, value })
