@@ -34,3 +34,9 @@ The CommonJS export accepts four async callbacks. profile returns the current ad
 ### Optional encrypted cache
 
 Before the first sync use an empty private COMPANION_HOME and install the optional extra from the activated environment with `python -m pip install -e ".[encrypted]"`. Set top-level `encrypted = true` in config.toml. Give the MCP process the same absolute COMPANION_HOME. SQLCipher stores an encrypted database using a random key in Windows Credential Manager, macOS Keychain or Linux Secret Service. A working supported OS keyring and a compatible SQLCipher package are required. No automatic conversion or silent fallback is performed. Retain access to the original key and path. This does not encrypt config, terminal output, exported files, existing plaintext caches, downloaded materials or upstream CLI data. Use encrypted storage for those.
+
+### Course-specific settings
+
+Use style = "network" for project and lab labels or "presentation" for presentation-heavy courses. Otherwise the generic matcher applies. Short course aliases without teaching context are excluded from new imports. Existing weak matches are marked for review. Titles with multiple candidate courses are skipped.
+
+Optional fields in [courses.CODE] use relative paths with forward slashes. records points to the Hydro list relative to the course folder. receipts points to the network results directory relative to project1. archive and archive_note are relative to each project folder. When archive_note is configured the accepted record URL must occur there before a package comparison is reported. A missing comparison is unknown. See [setup](setup.md) for the ready-to-use Windows connector.

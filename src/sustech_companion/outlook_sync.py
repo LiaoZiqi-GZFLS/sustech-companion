@@ -46,7 +46,19 @@ def plan(db, account, bind=False):
     old = db.execute("SELECT owner,through FROM outlook5").fetchone()
     if not old or old[0] != owner:
         raise MailboxError("WRONG_MAILBOX")
+    rules = c.digest(l.SETTINGS)
+    previous = db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='mail_rules'"
+    ).fetchone()
+    prior = (
+        db.execute("SELECT digest FROM mail_rules LIMIT 1").fetchone()
+        if previous
+        else None
+    )
     return {
+        "rules": rules,
+        "backfillRecommended": old[1] != iso(START)
+        and (not prior or prior[0] != rules),
         "after": iso(max(START, instant(old[1]) - timedelta(hours=72))),
         "before": iso(min(END, datetime.now(UTC))),
         "cursor": old[1],
@@ -59,7 +71,8 @@ def apply(db, b):
     with db:
         p = plan(db, b["account"])
         if (
-            b["complete"] is not True
+            b.get("rules") != p["rules"]
+            or b["complete"] is not True
             or p["finished"]
             or b["after"] != p["after"]
             or b["cursor"] != p["cursor"]
@@ -83,7 +96,7 @@ def apply(db, b):
             msg["Date"] = format_datetime(t)
             msg["Subject"] = " ".join(row["subject"].split())
             item = l.header(msg.as_bytes())
-            if not item:
+            if not item or item.get("matchReason") == "weak_alias":
                 stats["ignored"] += 1
                 continue
             mid = c.digest(row["mid"])
@@ -102,6 +115,11 @@ def apply(db, b):
             ).rowcount
             stats["added" if new else "reused"] += 1
             db.execute("INSERT INTO outlook_ids VALUES(?,?)", (mid, key))
+        if not p["backfillRecommended"]:
+            db.execute("CREATE TABLE IF NOT EXISTS mail_rules(digest TEXT)")
+            db.execute("DELETE FROM mail_rules")
+            db.execute("INSERT INTO mail_rules VALUES(?)", (p["rules"],))
+        stats["backfillRecommended"] = p["backfillRecommended"]
         db.execute("UPDATE outlook5 SET through=?", (b["before"],))
         db.execute(
             "INSERT OR REPLACE INTO source5 VALUES('mail',?,'outlook_forward')",
@@ -118,7 +136,19 @@ def main():
     import argparse
 
     p = argparse.ArgumentParser(prog="companion outlook")
-    p.add_argument("action", choices=["bind", "plan", "apply", "unbind", "backfill"])
+    p.add_argument(
+        "action",
+        choices=[
+            "bind",
+            "plan",
+            "apply",
+            "unbind",
+            "backfill",
+            "stage",
+            "consume",
+            "discard",
+        ],
+    )
     p.add_argument(
         "value", nargs="?", default="-", help="stdin (-), mailbox or batch path"
     )
@@ -131,8 +161,10 @@ def main():
     require_mail()
     if not l.COURSES:
         raise RuntimeError("NO_COURSES")
-    db = l.connect()
     cmd, arg = args.action, args.value
+    if cmd in ("stage", "consume", "discard"):
+        return transfer(cmd, arg)
+    db = l.connect()
     if cmd == "backfill":
         if not args.confirm:
             raise RuntimeError("CONFIRM")
@@ -156,3 +188,55 @@ def main():
         raise ValueError("unknown command")
     db.close()
     print(json.dumps(result))
+
+
+def transfer(cmd, name):
+    """Private host transport. No command argument contains a message or account."""
+    import tempfile
+
+    from .settings import HOME
+
+    HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if cmd == "stage":
+        folder = Path(tempfile.mkdtemp(prefix="bridge-", dir=HOME))
+        print(
+            json.dumps(
+                {
+                    "folder": folder.name,
+                    "path": (folder / "batch.local.json").as_posix(),
+                }
+            )
+        )
+        return
+    if not re.fullmatch("bridge-[a-z0-9_]{8}", name):
+        raise ValueError("stage")
+    folder = HOME / name
+    if not folder.exists() and cmd == "discard":
+        return
+    if folder.resolve().parent != HOME or folder.is_symlink() or folder.is_junction():
+        raise ValueError("stage")
+    path = folder / "batch.local.json"
+    if path.is_symlink() or path.resolve().parent != folder:
+        raise ValueError("stage")
+    try:
+        if cmd == "discard":
+            return
+        data = json.loads(path.read_text("utf-8-sig"))
+        db = l.connect()
+        try:
+            if data["action"] == "plan":
+                result = plan(db, data["value"])
+                result["courseNames"] = [
+                    *l.COURSES,
+                    *[s for group in l.ALIASES.values() for s in group],
+                ]
+            elif data["action"] == "apply":
+                result = apply(db, data["value"])
+            else:
+                raise ValueError("unknown")
+            print(json.dumps(result))
+        finally:
+            db.close()
+    finally:
+        path.unlink(missing_ok=True)
+        folder.rmdir()

@@ -27,6 +27,16 @@ async function collectOutlook({ profile, list, plan, apply }) {
         ?.toLowerCase();
       if (m.isDraft || !/(^|\.)sustech\.edu\.cn$/.test(domain) || !m.subject)
         continue;
+      if (
+        window.courseNames &&
+        !window.courseNames.some((x) =>
+          m.subject
+            .toLowerCase()
+            .replace(/[ -]/g, "")
+            .includes(x.toLowerCase().replace(/[ -]/g, "")),
+        )
+      )
+        continue;
       rows.push({
         domain,
         subject: m.subject,
@@ -50,3 +60,57 @@ async function collectOutlook({ profile, list, plan, apply }) {
   };
 }
 if (typeof module !== "undefined") module.exports = collectOutlook;
+
+// Codex desktop on Windows with the Outlook Email connector and PowerShell.
+collectOutlook.codex = async function (tools, exe, home = null) {
+  const quote = (x) => "'" + x.replaceAll("'", "''") + "'";
+  if (!/^[a-z]:[\\/]/i.test(exe))
+    throw Error("Provide an absolute companion.exe path");
+  const shell = async (args) => {
+    const r = await tools.exec_command({
+      cmd:
+        (home ? "$env:COMPANION_HOME=" + quote(home) + ";" : "") +
+        " & " +
+        quote(exe) +
+        " outlook " +
+        args,
+      yield_time_ms: 30000,
+    });
+    if (r.exit_code !== 0)
+      throw Error(
+        "Local mailbox sync failed. Check binding, course rules and login.",
+      );
+    return r.output.trim() ? JSON.parse(r.output) : null;
+  };
+  const transfer = async (action, value) => {
+    const { folder, path } = await shell("stage");
+    if (!/^bridge-[a-z0-9_]{8}$/.test(folder) || /[\r\n]/.test(path))
+      throw Error("Invalid local stage");
+    try {
+      const body = JSON.stringify({ action, value })
+        .replaceAll(String.fromCharCode(8232), "\\u2028")
+        .replaceAll(String.fromCharCode(8233), "\\u2029");
+      await tools.apply_patch(
+        "*** Begin Patch\n*** Add File: " +
+          path +
+          "\n+" +
+          body +
+          "\n*** End Patch",
+      );
+      return await shell("consume " + folder);
+    } finally {
+      await shell("discard " + folder);
+    }
+  };
+  return collectOutlook({
+    profile: async () =>
+      (await tools.mcp__codex_apps__microsoft_outlook_email_get_profile({}))
+        .structuredContent.email,
+    list: async (args) =>
+      (await tools.mcp__codex_apps__microsoft_outlook_email_list_messages(args))
+        .structuredContent,
+    plan: (value) => transfer("plan", value),
+    apply: (value) => transfer("apply", value),
+  });
+};
+collectOutlook;

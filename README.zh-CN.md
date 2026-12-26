@@ -4,7 +4,11 @@
 
 适合在需要时问一句“最近有什么通知，哪些作业交了，接下来要做什么”。也可以完全用命令行查询。项目独立于学校，采用 [PolyForm Noncommercial 1.0.0](LICENSE)，仅限许可允许的用途。
 
-## 安装
+## 快速开始
+
+从 [Release](https://github.com/LiaoZiqi-GZFLS/sustech-companion/releases) 下载 **-complete.zip** 附件可免 Git 安装。解压后运行 `python bootstrap.py`，仍需 Python 3.12+、Node 24 和网络。在 Windows 运行 `.venv/Scripts/companion demo` 无需登录。运行 `.venv/Scripts/companion setup` 进入向导，然后执行 `.venv/Scripts/companion sync`。详见 [安装、课程映射、Agent 与 Outlook 接入](docs/setup.md)。
+
+## Git 安装
 
 准备 Git、Python 3.12 以上版本、Node 24 和 npm。安装会在当前工程创建虚拟环境，编译指定提交的 CLI 子模块。不会注册后台任务或覆盖已安装的 Skill。
 

@@ -39,7 +39,7 @@ def task(code, text):
         pair = re.search(r"lab\s*assignment\s*(\d+)", title)
         if pair:
             return "labassignment" + pair[1]
-        if re.search(r"\bproject\b|项目", title) and not re.search(
+        if re.search(r"project|项目", title) and not re.search(
             r"(project|项目)\s*\d", title
         ):
             return "project1"
@@ -56,9 +56,29 @@ def task(code, text):
             if rule == "network" and label == "assignment":
                 label = "hw"
             return label + re.sub(r"\s", "", m[1])
-    if re.search("presentation|slides", title):
+    if re.search("presentation|slides", title) and (
+        rule == "presentation"
+        or re.search("paper presentation|slides|slide submission|ppt|汇报", title)
+    ):
         return "presentation"
     return None
+
+
+def match_reason(code, subject):
+    pattern = re.sub(r"(?<=[A-Z])(?=\d)", "[ -]?", re.escape(code))
+    if re.search(r"(?<![a-z0-9])" + pattern + r"(?![a-z0-9])", subject, re.I):
+        return "code"
+    for alias in ALIASES.get(code, []):
+        if alias.casefold() not in subject.casefold():
+            continue
+        if re.search(
+            re.escape(alias)
+            + r"\s*(?:[:：】\]]|fall|autumn|spring|summer|[0-9]+班|课程|作业|考试|实验|项目|汇报|[（(]|assignment|lab|project|exam)",
+            subject,
+            re.I,
+        ):
+            return "course_context"
+    return "weak_alias"
 
 
 def course(subject):
@@ -184,7 +204,8 @@ def hydro(text, sid, code):
 
 def compile_oj(sid, code):
     root = BASE / COURSES[code]
-    file = root / "OJ-test/records.html"
+    opts = SETTINGS.get(code, {})
+    file = root / opts.get("records", "OJ-test/records.html")
     if not safe(file) or not file.is_file():
         return {}
     rows = hydro(file.read_text(encoding="utf8", errors="replace"), sid, code)
@@ -239,7 +260,16 @@ def compile_oj(sid, code):
             v.setdefault("accepted", r)
     for (_, task_name), entry in out.items():
         path = root / task_name / "submission.zip"
-        archive = root / task_name / "accepted.zip"
+        archive = root / task_name / opts.get("archive", "accepted.zip")
+        if opts.get("archive_note"):
+            note = root / task_name / opts["archive_note"]
+            if not (
+                safe(note)
+                and note.is_file()
+                and entry.get("accepted", {}).get("url", "<unknown>")
+                in note.read_text("utf8")
+            ):
+                continue
         if entry.get("accepted") and all(
             safe(x) and x.is_file() for x in [path, archive]
         ):
@@ -249,7 +279,7 @@ def compile_oj(sid, code):
 
 def network_oj(code):
     root = BASE / COURSES[code] / "project1"
-    receipt = root / "tests/results"
+    receipt = root / SETTINGS.get(code, {}).get("receipts", "tests/results")
     if not safe(receipt) or not receipt.is_dir():
         return {}
     records = []
@@ -311,6 +341,7 @@ def header(raw):
         "id": c.digest(str(msg.get("Message-ID") or [title[:250], day])),
         "code": code,
         "title": title,
+        "matchReason": match_reason(code, title),
         "date": day,
         "task": task(code, title),
         "reviewDate": bool(
@@ -396,7 +427,7 @@ def import_headers(db, headers, mode):
         for raw in headers:
             seen += 1
             item = header(raw)
-            if item:
+            if item and item.get("matchReason") != "weak_alias":
                 matched += 1
                 prev = db.execute(
                     "SELECT payload FROM mail5 WHERE id=?", (item["id"],)
@@ -499,7 +530,10 @@ def join_data(db, projects, oj):
         m = json.loads(payload)
         if m["code"] not in COURSES:
             continue
-        m["task"] = task(m["code"], m["title"])
+        m["matchReason"] = match_reason(m["code"], m["title"])
+        m["task"] = (
+            None if m["matchReason"] == "weak_alias" else task(m["code"], m["title"])
+        )
         row = ensure(m["code"], m["task"] or "course")
         title = m["title"]
         prefix, sep, tail = title.partition(":")
@@ -514,6 +548,8 @@ def join_data(db, projects, oj):
         row["mail"].append(m)
     for row in rows.values():
         flags = []
+        if any(m.get("matchReason") == "weak_alias" for m in row["mail"]):
+            flags.append("weak_alias_review")
         if row["local"] and not row["bb"] and not row["oj"]:
             flags.append("local_only_no_submission_evidence")
         if row["bb"] and not row["local"]:

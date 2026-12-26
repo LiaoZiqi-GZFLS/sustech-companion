@@ -1,5 +1,11 @@
 # Changes
 
+## 0.7.0
+
+- Add interactive course discovery, project suggestions, an offline demo and explicit client setup.
+- Provide the Windows Codex Outlook adapter, configurable course styles and OJ archive mapping.
+- Add a complete source bundle with pinned upstream sources and an SHA-256 checksum.
+
 ## 0.6.1
 
 - Reduce private output, filter changes by course and task, and track missing and returning associations.

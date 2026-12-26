@@ -46,6 +46,20 @@ def read_config(path):
             isinstance(a, str) and a.strip() for a in data.get("aliases", [])
         ):
             raise ValueError("Invalid aliases")
+        if data.get("style", "generic") not in ("generic", "network", "presentation"):
+            raise ValueError("Invalid style")
+        for key in ("archive", "archive_note", "records", "receipts"):
+            if key in data:
+                part = data[key]
+                if (
+                    not isinstance(part, str)
+                    or not part
+                    or Path(part).anchor
+                    or ".." in Path(part).parts
+                    or ":" in part
+                    or "\\" in part
+                ):
+                    raise ValueError("Invalid relative path")
         if not re.fullmatch(r"[\w -]+", data.get("folder", code)):
             raise ValueError("Invalid course directory")
     base = cfg.get("projects", {}).get("root")

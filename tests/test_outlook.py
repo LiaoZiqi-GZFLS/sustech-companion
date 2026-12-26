@@ -49,6 +49,12 @@ class Outlook(unittest.TestCase):
         with self.assertRaises(ValueError):
             o.apply(self.db, self.b)
 
+    def test_new_rules(self):
+        o.apply(self.db, self.b)
+        self.assertFalse(o.plan(self.db, self.a)["backfillRecommended"])
+        with patch.object(l, "SETTINGS", {"MA123": {"aliases": ["Demo"]}}):
+            self.assertTrue(o.plan(self.db, self.a)["backfillRecommended"])
+
     def test_guard(self):
         for b in [
             dict(self.b, account="other@outlook.com"),

@@ -11,7 +11,7 @@ from pathlib import Path
 def main():
     if len(sys.argv) == 1 or sys.argv[1] in {"-h", "--help"}:
         print(
-            "companion init | clear | doctor | mcp | degree | materials | links | outlook | sync | brief | tasks | updates | changes | courses | status | schedule | exams\nUse companion links --help or companion sync --help for options."
+            "companion setup | demo | init | clear | doctor | mcp | degree | materials | links | outlook | sync | brief | tasks | updates | changes | courses | status | schedule | exams\nUse companion links --help or companion sync --help for options."
         )
         return
     if os.name == "posix":
@@ -27,6 +27,10 @@ def main():
             PYTHONUTF8="1",
             PYTHONDONTWRITEBYTECODE="1",
         )
+        if cmd in ("demo", "setup"):
+            from . import onboard
+
+            return onboard.demo() if cmd == "demo" else onboard.main(sys.argv[2:])
         if cmd == "doctor":
             version = (
                 subprocess.check_output(
@@ -88,6 +92,7 @@ def main():
             campus.main()
     except Exception as exc:
         hints = {
+            "EXISTS": "Existing registration, backup or Skill preserved. Check the target directory.",
             "CREDENTIALS_REQUIRED": "Sign in locally: node vendor/sustech-cli/dist/cli.js auth login",
             "LOGIN_REQUIRED": "Check local login: node vendor/sustech-cli/dist/cli.js auth status",
             "SYNC_BB_FIRST": "Run companion sync --only bb first",

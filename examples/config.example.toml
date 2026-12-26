@@ -1,5 +1,6 @@
 # Copy to the private configuration directory only. Optional features are off by default.
 term = "auto"
+encrypted = false
 
 [mail]
 enabled = false
@@ -9,6 +10,10 @@ enabled = false
 
 [courses.CS101]
 folder = "Intro"
+style = "generic"
+# archive = "archive/accepted.zip"
+# archive_note = "archive/README.md"
+# records = "OJ-test/records.html"
 aliases = ["Introduction to Computing", "计算机导论"]
 
 [oj]

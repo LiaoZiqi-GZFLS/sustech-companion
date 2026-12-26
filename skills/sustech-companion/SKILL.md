@@ -12,3 +12,7 @@ Use the private sustech-companion stdio server or the companion executable in th
 5. campus_degree is advisory. campus_materials only lists files. For explicitly requested downloads use the CLI with a selected course and folder, inspect failures and skip counts. Do not execute attachments.
 
 Answer in the user's language. Lead with urgent, actionable items and distinguish conditional tasks. Do not send mail, submit coursework, change registration or publish personal data.
+
+When a snapshot has missingSources, explain what was not checked. Review task category pending and overdue alongside unknown. Do not treat a personal attempt as definitive evidence about group submission. Default links output intentionally hides subjects and names. Avoid --details in agent sessions.
+
+For explicit school mail requests on Windows with Outlook Email enabled, use the trusted checkout's docs/setup.md adapter instructions. Check binding first, pass the correct absolute COMPANION_HOME if customized, and never change accounts, clear caches or reset the cursor without an explicit request. Follow with campus_links(refresh=true). No background jobs.

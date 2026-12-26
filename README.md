@@ -12,6 +12,12 @@ Unofficial and independent. This is a source-available, **noncommercial** releas
 
 ## Quick start
 
+**No Git?** Download the **-complete.zip** asset from [Releases](https://github.com/LiaoZiqi-GZFLS/sustech-companion/releases), verify the SHA-256 file, extract it and run `python bootstrap.py`. Python 3.12+, Node 24, npm and network access are required. GitHub's automatic source ZIP is incomplete.
+
+Activate the environment as below. Try `companion demo` without an account. Use `companion setup` to log in and review course matches. See the [setup guide](docs/setup.md) for Codex, Claude Desktop, Cursor, and the optional Windows Codex Outlook adapter.
+
+### Git installation
+
 Use Git, Python 3.12+ and Node 24 with npm. Start in a trusted directory. Review the pinned submodule and npm lifecycle scripts before installation.
 
 ```sh
