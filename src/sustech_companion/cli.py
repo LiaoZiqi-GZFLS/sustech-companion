@@ -1,0 +1,85 @@
+"""One entry point for interactive commands and the private MCP."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+def main():
+    if len(sys.argv) == 1 or sys.argv[1] in {"-h", "--help"}:
+        print(
+            "companion init | doctor | mcp | degree | materials | links | outlook | sync | brief | tasks | updates | changes | courses | status | schedule | exams\nUse companion links --help or companion sync --help for options."
+        )
+        return
+    if os.name == "posix":
+        os.umask(0o077)
+    sys.stdout.reconfigure(encoding="utf-8")
+    try:
+        from . import settings as cfg
+
+        cmd = sys.argv[1]
+        os.environ.update(
+            COMPANION_VENDOR=str(cfg.VENDOR),
+            CAMPUS_PYTHON=sys.executable,
+            PYTHONUTF8="1",
+            PYTHONDONTWRITEBYTECODE="1",
+        )
+        if cmd == "doctor":
+            version = (
+                subprocess.check_output(
+                    ["node", "-p", "process.versions.node"], text=True
+                ).strip()
+                if shutil.which("node")
+                else "0.0.0"
+            )
+            checks = {
+                "python": sys.version_info >= (3, 12),
+                "node": tuple(map(int, version.split(".")[:2])) >= (20, 18),
+                "cli": cfg.CLI.is_file(),
+                "modules": (
+                    cfg.VENDOR
+                    / "node_modules/@modelcontextprotocol/server/package.json"
+                ).is_file(),
+            }
+            print(json.dumps(checks))
+            return int(not all(checks.values()))
+        if cmd == "init":
+            cfg.HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if cfg.CONFIG.exists():
+                print("Existing config preserved")
+            else:
+                with cfg.CONFIG.open("x", encoding="utf8") as f:
+                    f.write('term = "auto"\n[mail]\nenabled = false\n')
+            return
+        if cmd == "mcp":
+            return subprocess.call(
+                ["node", str(Path(__file__).with_name("private.mjs"))]
+            )
+        if cmd == "links":
+            from . import links
+
+            del sys.argv[1]
+            links.main()
+        elif cmd == "outlook":
+            from . import outlook_sync
+
+            del sys.argv[1]
+            outlook_sync.main()
+        elif cmd in {"degree", "materials"}:
+            from . import views
+
+            views.main()
+        else:
+            from . import campus
+
+            campus.main()
+    except Exception as exc:
+        print("Companion failed:", type(exc).__name__, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

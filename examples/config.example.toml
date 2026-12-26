@@ -1,0 +1,15 @@
+# Copy to the private configuration directory only. Optional features are off by default.
+term = "auto"
+
+[mail]
+enabled = false
+
+[projects]
+# root = "/absolute/path/to/coursework"
+
+[courses.CS101]
+folder = "Intro"
+aliases = ["Introduction to Computing", "计算机导论"]
+
+[oj]
+# CS101 = "hydro"

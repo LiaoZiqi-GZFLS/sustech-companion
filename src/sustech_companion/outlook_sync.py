@@ -1,0 +1,132 @@
+"""Local side of the Outlook connector. No OAuth tokens or Graph SDK needed."""
+
+import json
+import re
+import sys
+from datetime import UTC, datetime, timedelta
+from email.message import EmailMessage
+from email.utils import format_datetime
+from pathlib import Path
+
+from . import campus as c
+from . import links as l
+from .settings import require_mail
+
+START = datetime.fromisoformat(l.START).replace(tzinfo=c.TZ).astimezone(UTC)
+END = datetime.fromisoformat(l.END).replace(tzinfo=c.TZ).astimezone(UTC)
+
+
+def instant(s):
+    t = datetime.fromisoformat(s)
+    if t.tzinfo is None:
+        raise ValueError("timezone required")
+    return t.astimezone(UTC)
+
+
+def iso(t):
+    return t.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+def plan(db, account, bind=False):
+    if not re.fullmatch(r"[^@\s]+@outlook\.com", account.lower()):
+        raise ValueError("wrong domain")
+    owner = c.digest(account.lower())
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS outlook5(singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner TEXT, through TEXT)"
+    )
+    if bind:
+        with db:
+            db.execute(
+                "INSERT OR IGNORE INTO outlook5 VALUES(1,?,?)", (owner, iso(START))
+            )
+    old = db.execute("SELECT owner,through FROM outlook5").fetchone()
+    if not old or old[0] != owner:
+        raise ValueError("unbound or different Outlook account")
+    return {
+        "after": iso(max(START, instant(old[1]) - timedelta(hours=72))),
+        "before": iso(min(END, datetime.now(UTC))),
+        "cursor": old[1],
+        "finished": instant(old[1]) >= END,
+    }
+
+
+def apply(db, b):
+    db.execute("BEGIN IMMEDIATE")
+    with db:
+        p = plan(db, b["account"])
+        if (
+            b["complete"] is not True
+            or p["finished"]
+            or b["after"] != p["after"]
+            or b["cursor"] != p["cursor"]
+            or not instant(p["cursor"]) <= instant(b["before"]) <= instant(p["before"])
+        ):
+            raise ValueError("incomplete or stale window")
+        stats = {"added": 0, "reused": 0, "replayed": 0, "ignored": 0}
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS outlook_ids(mid TEXT PRIMARY KEY,mail UNIQUE)"
+        )
+        for row in b["rows"]:
+            t = instant(row["date"])
+            if not instant(p["after"]) <= t < instant(b["before"]) or not row["mid"]:
+                raise ValueError("bad record")
+            if not re.fullmatch(
+                r"(?:[\w-]+\.)*sustech\.edu\.cn", row["domain"], re.IGNORECASE
+            ):
+                stats["ignored"] += 1
+                continue
+            msg = EmailMessage()
+            msg["Date"] = format_datetime(t)
+            msg["Subject"] = " ".join(row["subject"].split())
+            item = l.header(msg.as_bytes())
+            if not item:
+                stats["ignored"] += 1
+                continue
+            mid = c.digest(row["mid"])
+            if db.execute("SELECT 1 FROM outlook_ids WHERE mid=?", (mid,)).fetchone():
+                stats["replayed"] += 1
+                continue
+            key = item["id"]
+            if (
+                db.execute("SELECT 1 FROM outlook_ids WHERE mail=?", (key,)).fetchone()
+                or db.execute("SELECT 1 FROM mail5 WHERE id=?", (mid,)).fetchone()
+            ):
+                key = mid
+            item["id"] = key
+            new = db.execute(
+                "INSERT OR IGNORE INTO mail5 VALUES(?,?)", (key, c.dump(item))
+            ).rowcount
+            stats["added" if new else "reused"] += 1
+            db.execute("INSERT INTO outlook_ids VALUES(?,?)", (mid, key))
+        db.execute("UPDATE outlook5 SET through=?", (b["before"],))
+        db.execute(
+            "INSERT OR REPLACE INTO source5 VALUES('mail',?,'outlook_forward')",
+            (c.now(),),
+        )
+        stats.update(
+            through=b["before"],
+            total=db.execute("SELECT count(*) FROM outlook_ids").fetchone()[0],
+        )
+        return stats
+
+
+def main():
+    require_mail()
+    if not l.COURSES:
+        raise RuntimeError("Configure course aliases before mail import")
+    db = l.connect()
+    cmd, arg = sys.argv[1:]
+    if cmd == "apply":
+        batch = (
+            json.load(sys.stdin)
+            if arg == "-"
+            else json.loads(Path(arg).read_text(encoding="utf-8-sig"))
+        )
+        result = apply(db, batch)
+    elif cmd in ("plan", "bind"):
+        result = plan(
+            db, sys.stdin.readline().strip() if arg == "-" else arg, cmd == "bind"
+        )
+    else:
+        raise ValueError("unknown command")
+    print(json.dumps(result))

@@ -1,0 +1,3 @@
+[submodule "vendor/sustech-cli"]
+	path = vendor/sustech-cli
+	url = https://github.com/LiaoZiqi-GZFLS/sustech-cli.git
