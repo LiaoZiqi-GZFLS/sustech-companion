@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sustech-companion"
-version = "0.7.0"
+version = "0.7.1"
 description = "On-demand academic snapshots and a private stdio MCP for SUSTech"
 readme = "README.md"
 license = "PolyForm-Noncommercial-1.0.0"

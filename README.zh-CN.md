@@ -1,5 +1,7 @@
 # 南科大个人教学助手
 
+[旧版迁移、备份、恢复与升级](docs/maintenance.md)
+
 [English](README.md) · [数据源与配置](docs/adapters.md) · [隐私边界](SECURITY.md)
 
 适合在需要时问一句“最近有什么通知，哪些作业交了，接下来要做什么”。也可以完全用命令行查询。项目独立于学校，采用 [PolyForm Noncommercial 1.0.0](LICENSE)，仅限许可允许的用途。

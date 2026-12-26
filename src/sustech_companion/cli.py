@@ -11,7 +11,7 @@ from pathlib import Path
 def main():
     if len(sys.argv) == 1 or sys.argv[1] in {"-h", "--help"}:
         print(
-            "companion setup | demo | init | clear | doctor | mcp | degree | materials | links | outlook | sync | brief | tasks | updates | changes | courses | status | schedule | exams\nUse companion links --help or companion sync --help for options."
+            "companion setup | demo | init | migrate | backup | restore | upgrade | clear | doctor [--full] | mcp | degree | materials | links | outlook | sync | brief | tasks | updates | changes | courses | status | schedule | exams\nUse companion links --help or companion sync --help for options."
         )
         return
     if os.name == "posix":
@@ -31,6 +31,10 @@ def main():
             from . import onboard
 
             return onboard.demo() if cmd == "demo" else onboard.main(sys.argv[2:])
+        if cmd in ("migrate", "backup", "restore", "upgrade"):
+            from . import maintenance
+
+            return maintenance.main(cmd, sys.argv[2:])
         if cmd == "doctor":
             version = (
                 subprocess.check_output(
@@ -48,6 +52,12 @@ def main():
                     / "node_modules/@modelcontextprotocol/server/package.json"
                 ).is_file(),
             }
+            if "--full" in sys.argv[2:]:
+                from .maintenance import doctor
+
+                report = doctor()
+                print(json.dumps(dict(dependencies=checks, **report)))
+                return int(not all(checks.values()) or not report["ready"])
             print(json.dumps(checks))
             return int(not all(checks.values()))
         if cmd == "init":
@@ -92,6 +102,20 @@ def main():
             campus.main()
     except Exception as exc:
         hints = {
+            "UNSAFE_HOME": "Use a private absolute COMPANION_HOME outside this checkout.",
+            "SCHEMA": "Unknown database version. Use a compatible release.",
+            "INVALID_SNAPSHOT": "Invalid or modified backup. Check the manifest and original home.",
+            "NOT_EMPTY": "Migration requires an empty data directory. Set a new COMPANION_HOME.",
+            "BUSY": "Close other clients and retry after the database journal closes.",
+            "BASELINE": "Association baseline changed or a configured source could not be read.",
+            "PROFILE_MISMATCH": "Check the active login profile, term and legacy path.",
+            "MATERIAL_CHANGED": "Check the local materials manifest before retrying.",
+            "ENCRYPTED_MIGRATION": "Legacy import requires a new plaintext home. No encryption downgrade.",
+            "REINSTALL": "Dependency or installer change. Install the new release separately.",
+            "NOT_FORWARD": "Not a fast-forward from this installation to a release on origin/main.",
+            "NO_RELEASE": "Choose a published stable version tag.",
+            "DIRTY": "Use a clean main checkout.",
+            "GIT_ONLY": "Source bundles must be upgraded with a new bundle.",
             "EXISTS": "Existing registration, backup or Skill preserved. Check the target directory.",
             "CREDENTIALS_REQUIRED": "Sign in locally: node vendor/sustech-cli/dist/cli.js auth login",
             "LOGIN_REQUIRED": "Check local login: node vendor/sustech-cli/dist/cli.js auth status",

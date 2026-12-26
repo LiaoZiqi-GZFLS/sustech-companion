@@ -344,11 +344,17 @@ def database(path):
         if isinstance(path, Path) and path.with_suffix(".cipher").exists():
             raise RuntimeError("CIPHER_REQUIRED")
         db = sqlite3.connect(path, timeout=8)
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version not in (0, 1):
+        db.close()
+        raise RuntimeError("SCHEMA")
     db.executescript("""
     CREATE TABLE IF NOT EXISTS item(src TEXT,k TEXT,payload TEXT,missing INTEGER,PRIMARY KEY(src,k));
     CREATE TABLE IF NOT EXISTS status(src TEXT PRIMARY KEY,meta TEXT);
     CREATE TABLE IF NOT EXISTS change(seq INTEGER PRIMARY KEY,stamp TEXT,src TEXT,kind TEXT,payload TEXT);
     """)
+    if version == 0:
+        db.execute("PRAGMA user_version=1")
     return db
 
 

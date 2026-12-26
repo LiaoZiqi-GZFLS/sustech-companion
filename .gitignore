@@ -18,6 +18,7 @@
 !/tests/smoke_mcp.py
 !/docs/adapters.md
 !/docs/setup.md
+!/docs/maintenance.md
 !/skills/sustech-companion/SKILL.md
 !/examples/config.example.toml
 !/.github/workflows/test.yml

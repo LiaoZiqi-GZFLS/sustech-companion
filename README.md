@@ -1,5 +1,7 @@
 # SUSTech Companion
 
+[Migration, backup, restore and upgrades](docs/maintenance.md)
+
 [中文指南](README.zh-CN.md) · [Configuration & adapters](docs/adapters.md) · [Privacy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 A local academic assistant for Southern University of Science and Technology. Ask **“What changed since I last checked, what have I submitted, and what needs my attention?”** Use the terminal directly or connect an agent over stdio.

@@ -1,5 +1,10 @@
 # Changes
 
+## 0.7.1
+
+- Add verified legacy import, local snapshots, restore previews, schema checks and full diagnostics.
+- Add guarded Git updates and guidance for a linked Skill and one private MCP.
+
 ## 0.7.0
 
 - Add interactive course discovery, project suggestions, an offline demo and explicit client setup.
