@@ -2,7 +2,12 @@
 !*/
 !/.gitignore
 !/.gitmodules
-!/*.md
+!/README.md
+!/README.zh-CN.md
+!/NOTICE.md
+!/SECURITY.md
+!/CONTRIBUTING.md
+!/CHANGELOG.md
 !/LICENSE
 !/pyproject.toml
 !/bootstrap.py
@@ -11,7 +16,8 @@
 !/src/sustech_companion/outlook_bridge.js
 !/tests/test_*.py
 !/tests/smoke_mcp.py
-!/docs/*.md
+!/docs/adapters.md
+!/docs/setup.md
 !/skills/sustech-companion/SKILL.md
 !/examples/config.example.toml
 !/.github/workflows/test.yml

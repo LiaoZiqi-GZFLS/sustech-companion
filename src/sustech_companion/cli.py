@@ -11,7 +11,7 @@ from pathlib import Path
 def main():
     if len(sys.argv) == 1 or sys.argv[1] in {"-h", "--help"}:
         print(
-            "companion init | doctor | mcp | degree | materials | links | outlook | sync | brief | tasks | updates | changes | courses | status | schedule | exams\nUse companion links --help or companion sync --help for options."
+            "companion init | clear | doctor | mcp | degree | materials | links | outlook | sync | brief | tasks | updates | changes | courses | status | schedule | exams\nUse companion links --help or companion sync --help for options."
         )
         return
     if os.name == "posix":
@@ -54,6 +54,16 @@ def main():
                 with cfg.CONFIG.open("x", encoding="utf8") as f:
                     f.write('term = "auto"\n[mail]\nenabled = false\n')
             return
+        if cmd == "clear":
+            import argparse
+
+            from .privacy import purge
+
+            p = argparse.ArgumentParser(prog="companion clear")
+            p.add_argument("scope", choices=["mail", "oj", "links", "all"])
+            p.add_argument("--confirm", action="store_true")
+            args = p.parse_args(sys.argv[2:])
+            return purge(args.scope, args.confirm)
         if cmd == "mcp":
             return subprocess.call(
                 ["node", str(Path(__file__).with_name("private.mjs"))]
@@ -77,7 +87,29 @@ def main():
 
             campus.main()
     except Exception as exc:
-        print("Companion failed:", type(exc).__name__, file=sys.stderr)
+        hints = {
+            "CREDENTIALS_REQUIRED": "Sign in locally: node vendor/sustech-cli/dist/cli.js auth login",
+            "LOGIN_REQUIRED": "Check local login: node vendor/sustech-cli/dist/cli.js auth status",
+            "SYNC_BB_FIRST": "Run companion sync --only bb first",
+            "CONFIRM": "This clears the current account/term cache. Repeat with --confirm.",
+            "MAIL_DISABLED": "Set [mail] enabled = true in your private config.toml",
+            "HOME_ABSOLUTE": "Use an absolute path for COMPANION_HOME",
+            "NO_COURSES": "Configure at least one [courses.CODE] before importing mail",
+            "WRONG_MAILBOX": "Verify outlook.com address. Use outlook bind - before first import.",
+            "EXISTING_PLAINTEXT": "Existing cache preserved. Use a new absolute COMPANION_HOME for encrypted storage.",
+            "CIPHER_REQUIRED": "Install the encrypted extra and configure an OS keyring. Never use a plaintext fallback.",
+            "BAD_CONFIG": "Check your private config.toml against the example.",
+            "USE_UNIQUE_COURSE_ID": "Run companion courses and use the exact course ID",
+        }
+        key = str(exc)
+        print(
+            key + ": " + hints[key]
+            if key in hints
+            else "Companion: "
+            + type(exc).__name__
+            + ". Check companion doctor, config.toml and the requested source.",
+            file=sys.stderr,
+        )
         return 1
 
 

@@ -334,7 +334,16 @@ def bb(kind):
 def database(path):
     if isinstance(path, Path):
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    db = sqlite3.connect(path, timeout=8)
+    if isinstance(path, Path) and CFG.get("encrypted"):
+        from .storage import encrypted
+
+        if path.exists():
+            raise RuntimeError("EXISTING_PLAINTEXT")
+        db = encrypted(path.with_suffix(".cipher"))
+    else:
+        if isinstance(path, Path) and path.with_suffix(".cipher").exists():
+            raise RuntimeError("CIPHER_REQUIRED")
+        db = sqlite3.connect(path, timeout=8)
     db.executescript("""
     CREATE TABLE IF NOT EXISTS item(src TEXT,k TEXT,payload TEXT,missing INTEGER,PRIMARY KEY(src,k));
     CREATE TABLE IF NOT EXISTS status(src TEXT PRIMARY KEY,meta TEXT);
@@ -580,9 +589,9 @@ def current_course(course, term):
 def tasks(db, start, end, term, course="", all_terms=False, history=False):
     items = []
     for x in get(db, "assignments"):
-        if (
-            course
-            and course.casefold() not in (x["code"] + " " + x["course"]).casefold()
+        if course and course.casefold() not in (
+            x["code"].casefold(),
+            x["course"].casefold(),
         ):
             continue
         due = x["due"]
@@ -594,7 +603,14 @@ def tasks(db, start, end, term, course="", all_terms=False, history=False):
         x["termHint"] = (
             "matches_title" if current_course(x["course"], term) else "unverified"
         )
-        x["needsReview"] = x["state"] in ("other", "unknown", "mixed")
+        x["needsReview"] = x["state"] in ("other", "unknown", "mixed", "not_attempted")
+        x["category"] = (
+            "submitted"
+            if x["state"] in ("submitted", "completed")
+            else ("overdue" if due and due < now() else "pending")
+            if x["state"] == "not_attempted"
+            else "unknown"
+        )
         items.append(x)
     return sorted(items, key=lambda x: (x["due"] or "z", x["course"], x["title"]))
 
@@ -687,6 +703,7 @@ def main():
     p.add_argument("--days", type=int, default=14)
     p.add_argument("--course", default="")
     p.add_argument("--all-terms", action="store_true")
+    p.add_argument("--category", choices=["submitted", "pending", "overdue", "unknown"])
     p.add_argument("--history", action="store_true")
     p.add_argument("--since", type=date.fromisoformat)
     p.add_argument("--after", type=int, default=0)
@@ -708,6 +725,26 @@ def main():
     db.execute("BEGIN")
     meta = coverage(db)
     warnings = ["邮件与离线 OJ 回执请查 links。BB 查询覆盖所有可见学期。"]
+    required = {
+        "exams": ["exams"],
+        "schedule": ["schedule"],
+        "brief": ["calendar", "schedule", "exams", "assignments"],
+        "updates": ["tao", "announcements"],
+        "tasks": ["assignments"],
+        "courses": ["courses"],
+    }.get(action, [])
+    missing = [src for src in required if src not in meta]
+    for source in missing:
+        service_name = (
+            "tis"
+            if source in ("calendar", "exams", "schedule")
+            else "tao"
+            if source == "tao"
+            else "bb"
+        )
+        warnings.append(
+            f"{source} 未同步，空结果不代表没有记录。请运行 companion sync --only {service_name}"
+        )
     for src, m in meta.items():
         if m["status"] != "ok":
             warnings.append(
@@ -739,8 +776,10 @@ def main():
             args.term,
             args.course,
             args.all_terms,
-            args.history,
+            args.history or args.category == "overdue",
         )
+        if args.category:
+            items = [x for x in items if x["category"] == args.category]
         if not (args.course or args.all_terms):
             warnings.append(
                 "无期限作业按标题匹配本学期，--all-terms 可显示所有学期的无期限项。"
@@ -773,6 +812,10 @@ def main():
         "as_of": max(m["checked"] for m in meta.values()),
         "cursor": db.execute("SELECT coalesce(max(seq),0) FROM change").fetchone()[0],
         "coverage": meta,
+        "missingSources": missing,
+        "complete": all(
+            meta.get(s, {}).get("status") == "ok" for s in (required or meta)
+        ),
         "warnings": warnings,
         "items": items,
         "sources": {"tis": TIS, "bb": BB, "tao": TAO, "calendar": CAL},

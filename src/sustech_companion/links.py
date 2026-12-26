@@ -14,6 +14,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 from . import campus as c
+from . import tracking
+from .privacy import scrub
 from .settings import BASE, MAIL, OJ, require_mail, window
 from .settings import COURSES as SETTINGS
 
@@ -88,16 +90,20 @@ def safe(p):
     )
 
 
-def local():
+def local(only="", task_id=""):
     result = {}
     if not BASE:
         return result
     for code, folder in COURSES.items():
+        if only and code != only:
+            continue
         root = BASE / folder
         if not root.is_dir() or not safe(root):
             continue
         for p in root.iterdir():
             key = p.name.lower().removeprefix(folder.lower() + "_")
+            if task_id and key != task_id:
+                continue
             if not re.fullmatch(
                 r"(?:labassignment|lab|project|assignment|report|hw)\d+(?:&\d+)?|presentation",
                 key,
@@ -535,15 +541,33 @@ def linked(opts):
     try:
         if not c.coverage(db).get("assignments"):
             raise RuntimeError("SYNC_BB_FIRST")
+        course_filter = (opts.get("course") or "").upper()
+        task_filter = (opts.get("task") or "").lower()
+
+        def scope(key):
+            code, _, task_id = key.partition("/")
+            return (
+                code in COURSES
+                and (not course_filter or code == course_filter)
+                and (not task_filter or task_filter == task_id)
+            )
+
+        if opts.get("offset", 0) < 0:
+            raise ValueError("offset")
         changed = []
         errors = []
         if opts.get("refresh") and OJ:
             sid = ""
-            if "hydro" in OJ.values():
+            if any(
+                a == "hydro" and (not course_filter or k == course_filter)
+                for k, a in OJ.items()
+            ):
                 sid = c.cli("bb", "user")["userName"]
                 if not re.fullmatch(r"\d{6,12}", sid):
                     raise RuntimeError("UNKNOWN_OWNER")
             for code, adapter in OJ.items():
+                if course_filter and code != course_filter:
+                    continue
                 try:
                     data = (
                         compile_oj(sid, code)
@@ -563,46 +587,58 @@ def linked(opts):
         evidence = {}
         sources = {}
         for k, t, v in db.execute("SELECT * FROM source5"):
+            if k != "mail" and course_filter and k != course_filter:
+                continue
             if (k == "mail" and not MAIL) or (k != "mail" and k not in OJ):
                 continue
             sources[k] = {"checked": t, "mode": v if k == "mail" else "saved_receipts"}
             if k != "mail":
                 for entry in json.loads(v):
                     evidence[k, entry["latestObserved"].get("task", "project1")] = entry
-        projects = local()
-        rows = join_data(db, projects, evidence)
+        try:
+            projects = local(course_filter, task_filter)
+        except OSError:
+            projects = {}
+            errors.append("local")
+        rows = {
+            key: r for key, r in join_data(db, projects, evidence).items() if scope(key)
+        }
+        meta = c.coverage(db)
+
+        def available(key, field):
+            code = key.partition("/")[0]
+            if field == "local":
+                return (
+                    BASE is not None
+                    and "local" not in errors
+                    and safe(BASE / COURSES[code])
+                    and (BASE / COURSES[code]).is_dir()
+                )
+            if field == "oj":
+                return code in OJ and code not in errors
+            if field == "mail":
+                return MAIL
+            return (
+                meta.get("assignments" if field == "bb" else field, {}).get("status")
+                == "ok"
+            )
+
         if opts.get("refresh"):
-            with db:
-                prior = dict(db.execute("SELECT k,payload FROM state5"))
-                for k, r in rows.items():
-                    old = json.loads(prior[k]) if k in prior else {}
-                    if old == r:
-                        continue
-                    fields = [
-                        f
-                        for f in ("bb", "oj", "mail", "local", "announcements")
-                        if old.get(f) != r[f]
-                    ]
-                    if not old:
-                        fields = [field for field in fields if r[field]]
-                    if prior and fields:
-                        changed.append({"key": k, "fields": fields})
-                        db.execute(
-                            "INSERT INTO history5(stamp,k,fields) VALUES(?,?,?)",
-                            (c.now(), k, c.dump(fields)),
-                        )
-                    db.execute(
-                        "INSERT OR REPLACE INTO state5 VALUES(?,?)", (k, c.dump(r))
-                    )
+            changed = tracking.record(db, rows, scope, available)
         items = [
             r
-            for k, r in sorted(rows.items())
-            if (not opts.get("course") or r["code"] == opts["course"].upper())
-            and (not opts.get("task") or r["task"] == opts["task"].lower())
-            and (not opts.get("reviewOnly") or r["flags"])
+            for _, r in sorted(rows.items())
+            if not opts.get("reviewOnly") or r["flags"]
         ]
-        return {
+        offset = opts.get("offset", 0)
+        if offset < 0:
+            raise ValueError("offset")
+        limit = len(items) if opts.get("all") else offset + 60
+        result = {
             "term": TERM,
+            "warnings": []
+            if COURSES
+            else ["No course mappings. Configure [courses.CODE] in config.toml."],
             "sources": sources,
             "bb": c.pick(
                 c.coverage(db)["assignments"], "last_read", "status", "unknown"
@@ -610,26 +646,29 @@ def linked(opts):
             "mailStatus": "headers_only" if "mail" in sources else "not_connected",
             "refreshFailed": errors,
             "ojMode": "saved_receipts_only",
-            "projectCount": len(projects),
+            "projectCount": sum(bool(r["local"]) for r in items),
             "linkedBB": sum(bool(r["local"] and r["bb"]) for r in items),
             "changes": changed,
-            "history": [
-                {"seq": n, "time": ts, "key": key, "fields": json.loads(f)}
-                for n, ts, key, f in db.execute(
-                    "SELECT * FROM history5 ORDER BY seq DESC LIMIT 10"
-                )
-                if not opts.get("course")
-                or key.startswith(opts["course"].upper() + "/")
-            ],
+            "history": tracking.history(db, scope),
             "total": len(items),
-            "items": items[opts.get("offset", 0) : opts.get("offset", 0) + 60],
+            "items": items[offset:limit],
         }
+        if limit < len(items):
+            result["nextOffset"] = limit
+        return result if opts.get("details") else scrub(result)
     finally:
         db.close()
 
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--offset", type=int, default=0)
+    parser.add_argument("--all", action="store_true")
+    parser.add_argument(
+        "--details",
+        action="store_true",
+        help="Private terminal only: include original titles and file names",
+    )
     parser.add_argument("--refresh", action="store_true")
     parser.add_argument("--course")
     parser.add_argument("--task")
@@ -639,6 +678,8 @@ def main():
     args = parser.parse_args()
     if args.eml or args.imap or args.visible:
         require_mail()
+        if not COURSES:
+            raise RuntimeError("NO_COURSES")
         db = connect()
         if args.visible:
             print(

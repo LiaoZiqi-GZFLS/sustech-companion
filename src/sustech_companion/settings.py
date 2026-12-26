@@ -6,6 +6,11 @@ import tomllib
 from datetime import date
 from pathlib import Path
 
+if (
+    "COMPANION_HOME" in os.environ
+    and not Path(os.environ["COMPANION_HOME"]).expanduser().is_absolute()
+):
+    raise RuntimeError("HOME_ABSOLUTE")
 HOME = (
     Path(os.getenv("COMPANION_HOME", Path.home() / ".sustech-companion"))
     .expanduser()
@@ -24,8 +29,10 @@ CLI = VENDOR / "dist" / "cli.js"
 
 def read_config(path):
     cfg = tomllib.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
-    if set(cfg) - {"term", "courses", "projects", "mail", "oj"}:
+    if set(cfg) - {"term", "courses", "projects", "mail", "oj", "encrypted"}:
         raise ValueError("Unsupported config option")
+    if type(cfg.get("encrypted", False)) is not bool:
+        raise ValueError("encrypted")
     term = cfg.get("term", "auto")
     if term != "auto" and (
         not re.fullmatch(r"\d{4}-\d{4}-[123]", term)
@@ -63,7 +70,10 @@ def window(term):
     return points[n - 1].isoformat(), points[n].isoformat()
 
 
-CFG = read_config(CONFIG)
+try:
+    CFG = read_config(CONFIG)
+except (ValueError, TypeError, AttributeError) as exc:
+    raise RuntimeError("BAD_CONFIG") from exc
 MAIL = CFG.get("mail", {}).get("enabled", False)
 OJ = CFG.get("oj", {})
 COURSES = CFG.get("courses", {})
@@ -76,4 +86,4 @@ BASE = (
 
 def require_mail():
     if not MAIL:
-        raise RuntimeError("Enable mail in your private config first")
+        raise RuntimeError("MAIL_DISABLED")

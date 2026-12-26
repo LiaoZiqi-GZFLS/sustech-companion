@@ -120,6 +120,12 @@ def materials(course, folder, mode):
 
 
 def query(action, v):
+    from .privacy import scrub
+
+    return scrub(_query(action, v))
+
+
+def _query(action, v):
     if action == "links":
         from . import links
 
@@ -140,7 +146,7 @@ def query(action, v):
     ):
         raise RuntimeError("INVALID_QUERY")
     cmd = [sys.executable, "-B", "-m", "sustech_companion.campus", action, "--json"]
-    for key in ("date", "days", "course", "after", "only"):
+    for key in ("date", "days", "course", "after", "only", "category"):
         if key in v:
             cmd.append("--" + key + "=" + str(v[key]))
     if v.get("history"):
@@ -149,8 +155,21 @@ def query(action, v):
         cmd.append("--all-terms")
     proc = subprocess.run(cmd, capture_output=True, check=False, timeout=540)
     if proc.returncode:
-        raise RuntimeError("CAMPUS_QUERY_FAILED")
+        raise RuntimeError(
+            "CREDENTIALS_REQUIRED"
+            if b"CREDENTIALS_REQUIRED" in proc.stderr
+            else "CAMPUS_QUERY_FAILED"
+        )
     d = json.loads(proc.stdout)
+    if v.get("course"):
+        for meta in d.get("coverage", {}).values():
+            meta.pop("failed", None)
+        d["items"] = [
+            r
+            for r in d["items"]
+            if v["course"].casefold()
+            in (r.get("code", "").casefold(), r.get("course", "").casefold())
+        ]
     if v.get("reviewOnly"):
         d["items"] = [x for x in d["items"] if x.get("needsReview")]
     for r in d["items"]:

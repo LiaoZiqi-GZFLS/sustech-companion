@@ -48,3 +48,7 @@ companion links --refresh
 > 汇总未来两周的考试和作业，先列需要我确认的项目。把有提交凭证、仅发现本地文件和平台状态未知的任务分别列出。
 
 建议先运行一次 sync 建立基线。后续用 changes 查看变化，检查公告是否更新截止时间。所有日期按北京时间解释。个人数据仅应在受信任的环境中使用。
+
+### 隐私和复核
+
+使用 Git 递归克隆。GitHub 自动生成的源码 ZIP 缺少子模块。运行 `companion tasks --category overdue` 查看过期且个人未尝试的记录，其他分类为 pending、submitted、unknown。小组提交需要单独核对。若 missingSources 非空，不能根据空结果判断没有安排。用 `companion links --all` 读取全部匹配，默认隐藏候选文件名和邮件原题。仅在本人终端按需使用 --details。[缓存清理、解绑、回填与加密配置](docs/adapters.md#private-output-retention-and-recovery)。

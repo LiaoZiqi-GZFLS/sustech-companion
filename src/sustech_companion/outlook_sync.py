@@ -27,9 +27,13 @@ def iso(t):
     return t.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+class MailboxError(ValueError):
+    pass
+
+
 def plan(db, account, bind=False):
     if not re.fullmatch(r"[^@\s]+@outlook\.com", account.lower()):
-        raise ValueError("wrong domain")
+        raise MailboxError("WRONG_MAILBOX")
     owner = c.digest(account.lower())
     db.execute(
         "CREATE TABLE IF NOT EXISTS outlook5(singleton INTEGER PRIMARY KEY CHECK(singleton=1),owner TEXT, through TEXT)"
@@ -41,7 +45,7 @@ def plan(db, account, bind=False):
             )
     old = db.execute("SELECT owner,through FROM outlook5").fetchone()
     if not old or old[0] != owner:
-        raise ValueError("unbound or different Outlook account")
+        raise MailboxError("WRONG_MAILBOX")
     return {
         "after": iso(max(START, instant(old[1]) - timedelta(hours=72))),
         "before": iso(min(END, datetime.now(UTC))),
@@ -111,11 +115,32 @@ def apply(db, b):
 
 
 def main():
+    import argparse
+
+    p = argparse.ArgumentParser(prog="companion outlook")
+    p.add_argument("action", choices=["bind", "plan", "apply", "unbind", "backfill"])
+    p.add_argument(
+        "value", nargs="?", default="-", help="stdin (-), mailbox or batch path"
+    )
+    p.add_argument("--confirm", action="store_true")
+    args = p.parse_args()
+    if args.action == "unbind":
+        from .privacy import purge
+
+        return purge("unbind", args.confirm)
     require_mail()
     if not l.COURSES:
-        raise RuntimeError("Configure course aliases before mail import")
+        raise RuntimeError("NO_COURSES")
     db = l.connect()
-    cmd, arg = sys.argv[1:]
+    cmd, arg = args.action, args.value
+    if cmd == "backfill":
+        if not args.confirm:
+            raise RuntimeError("CONFIRM")
+        with db:
+            db.execute("UPDATE outlook5 SET through=?", (iso(START),))
+        print("Cursor reset. Run the connector to fetch headers again.")
+        db.close()
+        return
     if cmd == "apply":
         batch = (
             json.load(sys.stdin)
@@ -129,4 +154,5 @@ def main():
         )
     else:
         raise ValueError("unknown command")
+    db.close()
     print(json.dumps(result))

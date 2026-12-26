@@ -26,5 +26,6 @@ jobs:
         shell: bash
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then PY=.venv/Scripts/python.exe; else PY=.venv/bin/python; fi
+          "$PY" -m pip install --only-binary=:all: sqlcipher3==0.7.0
           "$PY" -m unittest discover -s tests -v
           "$PY" tests/smoke_mcp.py
