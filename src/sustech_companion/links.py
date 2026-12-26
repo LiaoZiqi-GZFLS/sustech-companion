@@ -661,6 +661,28 @@ def linked(opts):
 
         if opts.get("refresh"):
             changed = tracking.record(db, rows, scope, available)
+        from .review import assessment, ignored
+
+        details = {
+            x["id"]: x for x in assessment(c.get(db, "assignments"), TERM, ignored(db))
+        }
+        for row in rows.values():
+            for entry in row["bb"]:
+                entry.update(
+                    c.pick(
+                        details.get(entry["id"], {}),
+                        "attention",
+                        "visibility",
+                        "validity",
+                        "reviewReasons",
+                        "dismissed",
+                    )
+                )
+            if row["bb"] and all(
+                x.get("attention") in ("archive", "dismissed", "done")
+                for x in row["bb"]
+            ):
+                row["flags"] = [f for f in row["flags"] if f != "review_bb"]
         items = [
             r
             for _, r in sorted(rows.items())

@@ -11,7 +11,7 @@ from pathlib import Path
 def main():
     if len(sys.argv) == 1 or sys.argv[1] in {"-h", "--help"}:
         print(
-            "companion setup | demo | init | migrate | backup | restore | upgrade | clear | doctor [--full] | mcp | degree | materials | links | outlook | sync | brief | tasks | updates | changes | courses | status | schedule | exams\nUse companion links --help or companion sync --help for options."
+            "companion review | setup | demo | init | migrate | backup | restore | upgrade | clear | doctor [--full] | mcp | degree | materials | links | outlook | sync | brief | tasks | updates | changes | courses | status | schedule | exams\nUse companion links --help or companion sync --help for options."
         )
         return
     if os.name == "posix":
@@ -68,6 +68,10 @@ def main():
                 with cfg.CONFIG.open("x", encoding="utf8") as f:
                     f.write('term = "auto"\n[mail]\nenabled = false\n')
             return
+        if cmd == "review":
+            from . import review
+
+            return review.main(sys.argv[2:])
         if cmd == "clear":
             import argparse
 

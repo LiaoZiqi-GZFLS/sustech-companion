@@ -1,5 +1,11 @@
 # Changes
 
+## 0.7.2
+
+- Cross-check unresolved Blackboard attempts against the signed-in student's My Grades and linked receipt page. Save only evidence labels.
+- Separate submission state, visibility, term relevance and reminders. Flag possible duplicate items without merging them.
+- Add reversible local reminder dismissal and task filters for the CLI and MCP.
+
 ## 0.7.1
 
 - Add verified legacy import, local snapshots, restore previews, schema checks and full diagnostics.

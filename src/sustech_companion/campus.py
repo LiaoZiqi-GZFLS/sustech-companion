@@ -9,6 +9,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -292,7 +293,7 @@ def bb(kind):
         rows.append({**base, **row})
     if kind == "assignments":
         pending = [
-            pick(r, "courseId", "contentId", "id")
+            pick(r, "courseId", "contentId", "id", "title")
             for r in rows
             if r["state"] == "unknown"
             and any(
@@ -304,21 +305,39 @@ def bb(kind):
             )
         ]
         if pending:
-            proc = subprocess.run(
-                ["node", str(Path(__file__).with_name("resolve.mjs"))],
-                input=dump(pending).encode(),
-                capture_output=True,
-                timeout=120,
-                check=False,
-            )
-            resolved = json.loads(proc.stdout) if not proc.returncode else {}
+            try:
+                proc = subprocess.run(
+                    ["node", str(Path(__file__).with_name("resolve.mjs"))],
+                    input=dump(pending).encode(),
+                    capture_output=True,
+                    timeout=120,
+                    check=False,
+                )
+                resolved = json.loads(proc.stdout) if not proc.returncode else {}
+            except (subprocess.TimeoutExpired, OSError, ValueError):
+                resolved = {}
+            if not resolved:
+                meta["verificationFailed"] = True
             for r in rows:
                 if r["state"] != "unknown":
                     continue
                 reason = resolved.get(r["id"], {}).get("reason", "unconfirmed")
                 r["evidence"] = reason
+                r["verification"] = pick(
+                    resolved.get(r["id"], {}), "visibility", "gradeView", "receipt"
+                )
                 if reason == "empty_individual_form":
                     r.update(state="not_attempted", attempts=0)
+            meta["crossCheck"] = {
+                field: dict(
+                    Counter(
+                        r.get("verification", {}).get(field, "unavailable")
+                        for r in rows
+                        if r["state"] == "unknown"
+                    )
+                )
+                for field in ("visibility", "gradeView", "receipt")
+            }
             meta["diagnostics"] = {
                 k: sum(x.get("evidence") == k for x in rows)
                 for k in sorted({x["evidence"] for x in rows if "evidence" in x})
@@ -428,6 +447,11 @@ def apply(db, src, result, stamp):
                 event("added", row)
             elif missing and src not in ("tao", "announcements"):
                 event("returned", row, before)
+            elif src == "assignments" and all(
+                before.get(k) == row.get(k)
+                for k in (set(row) | set(before)) - {"verification"}
+            ):
+                pass
             elif before != row and not (
                 row.get("evidence")
                 and before.get("state") == "unknown"
@@ -435,7 +459,13 @@ def apply(db, src, result, stamp):
                 and all(
                     before.get(k) == row.get(k)
                     for k in (set(row) | set(before))
-                    - {"state", "attempts", "evidence", "lastKnownState"}
+                    - {
+                        "state",
+                        "attempts",
+                        "evidence",
+                        "lastKnownState",
+                        "verification",
+                    }
                 )
             ):
                 event(classify(before, row), row, before)
@@ -592,9 +622,24 @@ def current_course(course, term):
     )
 
 
-def tasks(db, start, end, term, course="", all_terms=False, history=False):
+def tasks(
+    db,
+    start,
+    end,
+    term,
+    course="",
+    all_terms=False,
+    history=False,
+    include_dismissed=False,
+):
     items = []
-    for x in get(db, "assignments"):
+    from .review import assessment, ignored
+
+    for x in assessment(get(db, "assignments"), term, ignored(db)):
+        if x["dismissed"] and not include_dismissed:
+            continue
+        if not (history or all_terms or course) and x["validity"] == "historical":
+            continue
         if course and course.casefold() not in (
             x["code"].casefold(),
             x["course"].casefold(),
@@ -609,7 +654,13 @@ def tasks(db, start, end, term, course="", all_terms=False, history=False):
         x["termHint"] = (
             "matches_title" if current_course(x["course"], term) else "unverified"
         )
-        x["needsReview"] = x["state"] in ("other", "unknown", "mixed", "not_attempted")
+        x["needsReview"] = not x["dismissed"] and x["state"] in (
+            "other",
+            "unknown",
+            "mixed",
+            "not_attempted",
+            "in_progress",
+        )
         x["category"] = (
             "submitted"
             if x["state"] in ("submitted", "completed")
@@ -710,6 +761,21 @@ def main():
     p.add_argument("--course", default="")
     p.add_argument("--all-terms", action="store_true")
     p.add_argument("--category", choices=["submitted", "pending", "overdue", "unknown"])
+    p.add_argument(
+        "--attention", choices=["action", "done", "archive", "dismissed", "review"]
+    )
+    p.add_argument(
+        "--state",
+        choices=[
+            "unknown",
+            "other",
+            "in_progress",
+            "mixed",
+            "submitted",
+            "completed",
+            "not_attempted",
+        ],
+    )
     p.add_argument("--history", action="store_true")
     p.add_argument("--since", type=date.fromisoformat)
     p.add_argument("--after", type=int, default=0)
@@ -765,8 +831,18 @@ def main():
         if m.get("retained"):
             warnings.append(f"{src} 保留了 {m['retained']} 条本轮未核实的记录。")
     if meta.get("assignments", {}).get("diagnostics"):
+        from .review import assessment, ignored
+
+        counts = Counter(
+            x["attention"]
+            for x in assessment(get(db, "assignments"), args.term, ignored(db))
+            if x["state"] == "unknown"
+        )
+        meta["assignments"]["unknownAttention"] = dict(counts)
+        if meta["assignments"].get("verificationFailed"):
+            warnings.append("BB 辅助核验失败，不能据此判断是否已交。")
         warnings.append(
-            f"BB 复核后仍有 {meta['assignments']['unknown']} 条状态未知。见 coverage.assignments.diagnostics。"
+            f"BB 复核后仍有 {meta['assignments']['unknown']} 条状态未知。缓存中历史 {counts['archive']}，待复核 {counts['review']}，已忽略 {counts['dismissed']}。"
         )
     start = args.date
     since = str(args.since or start - (args.days - 1) * DAY)
@@ -775,6 +851,8 @@ def main():
     if args.term != default_term(datetime.now(TZ).date()):
         warnings.append("TIS 考试只返回当前发布数据，历史学期不可据此推断。")
     if action == "tasks":
+        if args.attention in {"archive", "dismissed"}:
+            args.history = args.all_terms = True
         items = tasks(
             db,
             str(start),
@@ -783,7 +861,14 @@ def main():
             args.course,
             args.all_terms,
             args.history or args.category == "overdue",
+            args.history,
         )
+        if args.category == "overdue" and not args.history:
+            items = [x for x in items if x["validity"] != "historical"]
+        if args.attention:
+            items = [x for x in items if x["attention"] == args.attention]
+        if args.state:
+            items = [x for x in items if x["state"] == args.state]
         if args.category:
             items = [x for x in items if x["category"] == args.category]
         if not (args.course or args.all_terms):
@@ -867,6 +952,9 @@ def main():
                     "title",
                     "room",
                     "state",
+                    "attention",
+                    "validity",
+                    "visibility",
                     "due",
                     "detail",
                 )

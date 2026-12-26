@@ -1,5 +1,7 @@
 # SUSTech Companion
 
+[Review uncertain Blackboard tasks](docs/adapters.md#blackboard-review)
+
 [Migration, backup, restore and upgrades](docs/maintenance.md)
 
 [中文指南](README.zh-CN.md) · [Configuration & adapters](docs/adapters.md) · [Privacy](SECURITY.md) · [Contributing](CONTRIBUTING.md)

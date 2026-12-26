@@ -40,3 +40,26 @@ Before the first sync use an empty private COMPANION_HOME and install the option
 Use style = "network" for project and lab labels or "presentation" for presentation-heavy courses. Otherwise the generic matcher applies. Short course aliases without teaching context are excluded from new imports. Existing weak matches are marked for review. Titles with multiple candidate courses are skipped.
 
 Optional fields in [courses.CODE] use relative paths with forward slashes. records points to the Hydro list relative to the course folder. receipts points to the network results directory relative to project1. archive and archive_note are relative to each project folder. When archive_note is configured the accepted record URL must occur there before a package comparison is reported. A missing comparison is unknown. See [setup](setup.md) for the ready-to-use Windows connector.
+
+## Blackboard review
+
+Run these on demand in the activated environment.
+
+```shell
+companion sync --only bb
+companion tasks --attention action
+companion tasks --history --all-terms --state unknown --json
+companion tasks --attention archive
+companion review dismiss "COURSE:COLUMN"
+companion tasks --attention dismissed
+companion review restore "COURSE:COLUMN"
+```
+
+Use the exact local assignment ID from JSON. Preferences live in the account and term database, survive refresh, and are removed by clear all. They affect reminders only. The MCP has no dismissal tool. Use campus_tasks with history, allTerms and state for exact state counts. The broader category unknown includes mixed and in-progress attempts. Default tasks follow the date window and include undated items matching the current course title. For a complete audit use history and allTerms together.
+
+- **state** comes from attempt evidence. For an unresolved 404 the helper may read My Grades and the current student's own linked receipt page. It checks course, user, column and title where available. A title match only suggests review. Missing pages, hidden items, blank grades and absent receipts cannot establish non-submission. Receipt matching covers only the displayed page. Page contents and receipt identities are discarded. The existing empty individual form check remains separate.
+- **visibility** records content access when checked. A 403 does not reveal why the item was restricted.
+- **validity** uses the configured term window. Dates more than 60 days before its start or explicit older course terms without a current or future deadline suggest historical items. For unresolved items a numeric suffix like (1) or _2 plus a submitted/completed base title in the same course suggests a possible copy. These are heuristics. The source records stay separate.
+- **attention** separates action, review, archive, dismissed and done. Check coverage and warnings even when no action is listed.
+
+中文速查：用 `--history --all-terms --state unknown --json` 核查全部未知项。按 `attention` 分开处理明确待办、待复核、历史、已忽略和已完成。疑似副本不会继承提交状态。仅在确认后使用本地 `review dismiss`，用 `review restore` 撤销。两者只对当前账号和学期生效。

@@ -146,7 +146,16 @@ def _query(action, v):
     ):
         raise RuntimeError("INVALID_QUERY")
     cmd = [sys.executable, "-B", "-m", "sustech_companion.campus", action, "--json"]
-    for key in ("date", "days", "course", "after", "only", "category"):
+    for key in (
+        "date",
+        "days",
+        "course",
+        "after",
+        "only",
+        "category",
+        "state",
+        "attention",
+    ):
         if key in v:
             cmd.append("--" + key + "=" + str(v[key]))
     if v.get("history"):
@@ -175,6 +184,9 @@ def _query(action, v):
     for r in d["items"]:
         if "room" in r:
             r["room"] = re.split(r"座位号", r["room"])[0].strip()
+    if action == "tasks":
+        d["dated_tasks"] = sum(bool(x.get("due")) for x in d["items"])
+        d["undated_tasks"] = len(d["items"]) - d["dated_tasks"]
     d["total"] = len(d["items"])
     offset = v.get("offset", 0)
     d["items"] = d["items"][offset : offset + 60]

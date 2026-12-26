@@ -61,6 +61,7 @@ def purge(scope, confirmed=False):
                 db.execute("DELETE FROM mail5")
                 db.execute("DELETE FROM source5 WHERE k='mail'")
             if scope == "all":
+                db.execute("DROP TABLE IF EXISTS dismissed")
                 for t in ("item", "change", "status", "source5"):
                     db.execute("DELETE FROM " + t)
             if scope == "oj":

@@ -1,5 +1,7 @@
 # 南科大个人教学助手
 
+[复核 BB 未知状态及管理本地提醒](docs/adapters.md#blackboard-review)
+
 [旧版迁移、备份、恢复与升级](docs/maintenance.md)
 
 [English](README.md) · [数据源与配置](docs/adapters.md) · [隐私边界](SECURITY.md)
